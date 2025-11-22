@@ -46,11 +46,19 @@ def format_custom_time(seconds):
 
 def DownloadSongLyrics(yt: YouTube):
     """Downloads Song Lyrics from textyl api"""
-    url = "http://api.textyl.co/api/lyrics?q=" + urllib.parse.quote_plus(yt.title + " " + yt.author.replace(' - Topic', ''))
-    response = requests.request("GET", url,verify=False, timeout=8)
-    if response.status_code != 200:
+    # Use HTTPS directly to avoid extra redirect latency and improve security
+    url = "https://api.textyl.co/api/lyrics?q=" + urllib.parse.quote_plus(yt.title + " " + yt.author.replace(' - Topic', ''))
+    try:
+        # Use a sensible timeout and handle network errors cleanly so a flaky
+        # lyrics API doesn't crash the whole download flow.
+        response = requests.get(url, timeout=8)
+        if response.status_code != 200:
+            return None
+        return response.json()
+    except requests.exceptions.RequestException:
+        # Log could be added here if desired, but return None to indicate
+        # lyrics are not available / could not be fetched.
         return None
-    return response.json()
 
 def GetSyncedSongLyrics(lyrics): return [(entry['lyrics'],entry['seconds'] * 1000) for entry in lyrics]
 
@@ -61,7 +69,6 @@ def GetSongLyrics(lyrics): return "\n".join([entry["lyrics"] for entry in lyrics
 def ApplyID3Tags(filepath, yt: YouTube, AlbumName=None, TrackNumber=None, TrackCount=None, AlbumCover=None):
     tags = ID3(filepath)
     lyrics = DownloadSongLyrics(yt)
-    lyrics = None
     if lyrics:
         tags.setall("SYLT", [SYLT(encoding=Encoding.UTF8, lang='eng', format=2, type=1, text=GetSyncedSongLyrics(lyrics))])
         tags.add(USLT(encoding=3, lang='eng', desc='desc', text=GetSongLyrics(lyrics)))
